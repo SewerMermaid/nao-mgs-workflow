@@ -4,7 +4,7 @@ process FILTER_VIRAL_SAM {
     label "single"
     tag "id=${sample}"
     input:
-        tuple val(sample), path(sam), path(contaminant_free_reads)
+        tuple val(sample), path(sam), path(contaminant_free_ids)
         val(score_threshold)
     output:
         tuple val(sample), path("${sample}_viral_filtered.sam.gz"), emit: sam
@@ -14,7 +14,7 @@ process FILTER_VIRAL_SAM {
         outf="${sample}_viral_filtered.sam.gz"
 
         # Run the consolidated viral SAM filtering
-        filter_viral_sam.py ${sam} ${contaminant_free_reads} \${outf} ${score_threshold}
+        filter_viral_sam.py ${sam} ${contaminant_free_ids} \${outf} ${score_threshold}
         # Link input to output for testing
         ln -s ${sam} input_${sam}
         """

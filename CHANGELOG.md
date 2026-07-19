@@ -1,3 +1,9 @@
+# v3.2.2.1-dev
+
+## Performance
+
+- Replace the contaminant-free FASTQ sort feeding `FILTER_VIRAL_SAM` with a compact read-ID stream. `EXTRACT_VIRAL_READS_SHORT` previously ran the final contaminant-filtered reads through `SORT_FASTQ`, but `FILTER_VIRAL_SAM` only uses their (normalized) read IDs for its merge against the sorted viral SAM. A new `EXTRACT_SORTED_READ_IDS` module now emits one sorted, deduplicated ID per surviving pair, avoiding the reconstruction, compression, and external sort of full sequence/quality records. Final viral-hit outputs are unchanged. (`SORT_FASTQ` is left in place but is now unused by the RUN workflow.)
+
 # v3.2.2.0
 
 ## Screening and alignment changes

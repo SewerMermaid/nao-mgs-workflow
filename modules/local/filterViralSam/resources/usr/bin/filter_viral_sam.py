@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 
 """
-Given a sorted (by read ID) fastq file of filtered reads, a sorted (by read ID) SAM file with no header,
-and a minimum normalized alignment score threshold, filter the SAM file by the following steps:
-Keep only the read ids from the SAM file that are also in the read ids from the fastq file, then apply score thresholding on those reads, and finally
-add missing mates for unpaired reads.
+Given a sorted, deduplicated list of read IDs of filtered reads (one ID per
+line), a sorted (by read ID) SAM file with no header, and a minimum normalized
+alignment score threshold, filter the SAM file by the following steps:
+Keep only the read ids from the SAM file that are also in the filtered read id
+list, then apply score thresholding on those reads, and finally add missing
+mates for unpaired reads.
 """
 
 # =======================================================================
@@ -20,8 +22,6 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import IO, cast
-
-from Bio import SeqIO
 
 
 # Configure logging
@@ -66,18 +66,19 @@ def parse_args() -> argparse.Namespace:
     Parse command-line arguments for viral SAM filtering.
 
     Returns:
-        argparse.Namespace: Parsed arguments containing input_sam, filtered_fastq, output_sam, and score_threshold
+        argparse.Namespace: Parsed arguments containing input_sam, filtered_ids, output_sam, and score_threshold
     """
     desc = (
-        "Given a sorted (by read ID) fastq file of filtered reads, a sorted (by read ID) SAM file with no header, "
+        "Given a sorted, deduplicated list of read IDs of filtered reads, a sorted (by read ID) SAM file with no header, "
         "and a minimum normalized alignment score threshold, filter the SAM file by the following steps:"
-        "Keep only the read ids from the SAM file that are also in the read ids from the fastq file, then apply score thresholding on those reads, and finally"
+        "Keep only the read ids from the SAM file that are also in the filtered read id list, then apply score thresholding on those reads, and finally"
         "add missing mates for unpaired reads."
     )
     parser = argparse.ArgumentParser(description=desc)
     parser.add_argument("input_sam", help="Input SAM file to filter")
     parser.add_argument(
-        "filtered_fastq", help="FASTQ file containing filtered reads to keep"
+        "filtered_ids",
+        help="File of read IDs to keep (one per line, sorted and deduplicated)",
     )
     parser.add_argument("output_sam", help="Output filtered SAM file")
     parser.add_argument(
@@ -560,43 +561,52 @@ def process_all_alignments_for_read_id(
 # =======================================================================
 
 
-def stream_filtered_fastq(fastq_file: str) -> Iterator[str]:
+def stream_filtered_ids(ids_file: str) -> Iterator[str]:
     """
-    Stream read ids one at a time from sorted FASTQ file.
-    Assumes FASTQ is sorted by read ID and handles paired reads correctly.
+    Stream read ids one at a time from a sorted, deduplicated ID list (one ID
+    per line; the file may be gzipped).
 
-    For interleaved reads (read1/read2), yields the base read ID only once to avoid
-    duplicates when comparing with SAM query names.
+    The upstream EXTRACT_SORTED_READ_IDS step already normalizes each read ID
+    (drops the '@', any description after a space, and the /1 or /2 mate suffix)
+    and emits one ID per surviving read pair in sorted order. This reader
+    re-applies that normalization defensively, skips blank lines, and validates
+    ordering so a mis-sorted input fails loudly rather than silently dropping
+    reads in the downstream merge.
 
     Args:
-        fastq_file (str): Path to FASTQ file (can be gzipped)
+        ids_file (str): Path to read ID list (can be gzipped)
 
     Yields:
         str: Read IDs (without @ prefix and /1, /2 suffixes) in sorted order
 
     Raises:
-        ValueError: If FASTQ file is not sorted by read ID
+        ValueError: If the ID list is not sorted by read ID
     """
     previous_read_id = None
     last_read_id = None
 
     try:
-        with open_by_suffix(fastq_file) as handle:
-            for record in SeqIO.parse(handle, "fastq"):
+        with open_by_suffix(ids_file) as handle:
+            for line in handle:
+                if isinstance(line, bytes):
+                    line = line.decode()
+                stripped = line.strip()
+                if not stripped:
+                    continue
                 # Remove /1, /2 suffixes and space-separated parts if present
-                read_id = record.id.split()[0].split("/")[0]
-                # Only yield if this is a new read ID (handles paired reads)
+                read_id = stripped.split()[0].split("/")[0]
+                # Only yield if this is a new read ID (guards against duplicates)
                 if read_id != previous_read_id:
-                    # Check if FASTQ file is sorted before yielding
+                    # Check if the ID list is sorted before yielding
                     if last_read_id is not None and read_id < last_read_id:
-                        msg = f"FASTQ file not sorted by read ID at {read_id}, after {last_read_id}"
+                        msg = f"ID list not sorted by read ID at {read_id}, after {last_read_id}"
                         logger.error(msg)
                         raise ValueError(msg)
                     yield read_id
                     last_read_id = read_id
                     previous_read_id = read_id
     except Exception as e:
-        logger.error(f"Error reading FASTQ file {fastq_file}: {e}")
+        logger.error(f"Error reading ID list {ids_file}: {e}")
         raise
 
 
@@ -657,81 +667,81 @@ def stream_sam_by_qname(sam_file: str) -> Iterator[tuple[str, list[SamAlignment]
 
 
 def filter_viral_sam(
-    input_sam: str, filtered_fastq: str, output_sam: str, score_threshold: float
+    input_sam: str, filtered_ids: str, output_sam: str, score_threshold: float
 ) -> None:
     """
     Filter viral SAM file using a streaming approach.
 
     Processing steps:
-    1. Stream the read ids from the FASTQ file and read ids/alignments from the SAM file simultaneously using two separate iterators
-    2. Use two-pointer merge to only keep read ids in the SAM file that are also in the read ids from the FASTQ file
+    1. Stream the read ids from the ID list and read ids/alignments from the SAM file simultaneously using two separate iterators
+    2. Use two-pointer merge to only keep read ids in the SAM file that are also in the filtered read id list
     3. Discard alignments that don't pass the score threshold
     4. Create synthetic mates for alignments where necessary
     5. Write output immediately without accumulation
 
-    Assumes both filtered FASTQ and SAM files are sorted by query ID.
+    Assumes both the filtered ID list and SAM file are sorted by read ID.
 
     Args:
         input_sam (str): Input SAM file path (sorted by query name)
-        filtered_fastq (str): FASTQ file containing filtered reads to keep (sorted by read ID)
+        filtered_ids (str): File of read IDs to keep (one per line, sorted and deduplicated)
         output_sam (str): Output filtered SAM file path
         score_threshold (float): Minimum normalized alignment score threshold
     """
-    logger.info("Initializing iterators for the FASTQ and SAM file")
+    logger.info("Initializing iterators for the ID list and SAM file")
     # Create iterators for streaming both files
-    filtered_read_ids_iter = stream_filtered_fastq(filtered_fastq)
+    filtered_read_ids_iter = stream_filtered_ids(filtered_ids)
     sam_iter = stream_sam_by_qname(input_sam)
-    # Grab the first read id from the fastq file
+    # Grab the first read id from the filtered ID list
     curr_read_id = next(filtered_read_ids_iter, None)
     # Initalizing counters and flags
     alignments_processed = alignments_kept = read_ids_processed = read_ids_skipped = 0
-    # Flag used to determine whether the current read id in the FASTQ file exists in SAM file
+    # Flag used to determine whether the current read id in the ID list exists in SAM file
     # If this flag is set to true, then the read id exists in the SAM file
     # If this flag is set to false, then the read id doesn't exist in the SAM file
-    # This flag resets to false everytime we advance to a new read id in the FASTQ file
-    fastq_read_id_in_sam = False
+    # This flag resets to false everytime we advance to a new read id in the ID list
+    filtered_read_id_in_sam = False
     logger.info(f"Processing SAM file with score threshold {score_threshold}")
     # The structure of this loop follows the two-pointer merge algorithm
-    # however, the key nuance is that the read ids from the FASTQ file are subset of the read ids from the SAM file
+    # however, the key nuance is that the filtered read ids are a subset of the read ids from the SAM file
     with open_by_suffix(output_sam, "w") as outf:
         # Iterate over the SAM file, processing all alignments for each read id
         for curr_align_read_id, alignments in sam_iter:
             # Keep track of number of alignments processed and read ids
             alignments_processed += len(alignments)
             read_ids_processed += 1
-            # If the read id from the FASTQ file is alphabetically before the read id from the SAM file,
+            # If the filtered read id is alphabetically before the read id from the SAM file,
             # the read id has either already been processed or it does not exist in the SAM file
             if curr_read_id is not None and curr_read_id < curr_align_read_id:
-                # If the read id in the FASTQ file exists in the SAM file, move to the next read id in the FASTQ file
-                if fastq_read_id_in_sam:
+                # If the filtered read id exists in the SAM file, move to the next filtered read id
+                if filtered_read_id_in_sam:
                     logger.debug(f"Advancing past filtered ID: {curr_read_id}")
                     curr_read_id = next(filtered_read_ids_iter, None)
-                    fastq_read_id_in_sam = False
-                # If the read id in the FASTQ file does not exist in the SAM file, throw an error
+                    filtered_read_id_in_sam = False
+                # If the filtered read id does not exist in the SAM file, throw an error
                 else:
-                    msg = f"The read id {curr_read_id} from the FASTQ file does not exist in the SAM file, but should given that the read ids in the FASTQ file are a subset of the read ids in the SAM file"
+                    msg = f"The read id {curr_read_id} from the ID list does not exist in the SAM file, but should given that the filtered read ids are a subset of the read ids in the SAM file"
 
                     logger.error(msg)
                     raise ValueError(msg)
-            # If the read id from the FASTQ file is alphabetically greater than the read id from the SAM file, then
-            # the read id from the SAM file is not in the FASTQ file and we should move onto the next read id in the SAM file
+            # If the filtered read id is alphabetically greater than the read id from the SAM file, then
+            # the read id from the SAM file is not in the ID list and we should move onto the next read id in the SAM file
             if curr_read_id is not None and curr_read_id > curr_align_read_id:
                 logger.debug(
-                    f"The current read id from the SAM file, {curr_align_read_id}, is not in the FASTQ file, so skipping it"
+                    f"The current read id from the SAM file, {curr_align_read_id}, is not in the ID list, so skipping it"
                 )
                 read_ids_skipped += 1
                 continue
-            # If we've gone through all read ids in the FASTQ file, then curr_read_id will be None, which means
+            # If we've gone through all filtered read ids, then curr_read_id will be None, which means
             # we've processed all read ids of interest and can discard the remaining SAM alignments
             if curr_read_id is None:
                 logger.info(
                     "All filtered reads processed, skipping the remaining alignments"
                 )
                 break
-            # If we've made it this far, this means that the FASTQ read id equals the SAM read id
+            # If we've made it this far, this means that the filtered read id equals the SAM read id
             # so we can process the alignments for this read id
             # Mark the read id as having been found in the SAM file
-            fastq_read_id_in_sam = True
+            filtered_read_id_in_sam = True
             logger.info(f"Starting {curr_align_read_id}")
             # Process the alignment, returning a list of alignments that pass the score threshold
             kept_alignments = process_all_alignments_for_read_id(
@@ -765,7 +775,7 @@ def main() -> None:
     args = parse_args()
     logger.info("Starting viral SAM filtering")
     filter_viral_sam(
-        args.input_sam, args.filtered_fastq, args.output_sam, args.score_threshold
+        args.input_sam, args.filtered_ids, args.output_sam, args.score_threshold
     )
 
 

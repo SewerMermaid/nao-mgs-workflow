@@ -40,6 +40,25 @@ script_dir = Path(__file__).parent
 sys.path.insert(0, str(script_dir))
 
 
+def fastq_to_id_list(fastq_content: str) -> str:
+    """
+    Convert FASTQ text into the sorted, deduplicated read-ID list that the
+    upstream EXTRACT_SORTED_READ_IDS module produces and filter_viral_sam now
+    consumes. Mirrors that module's normalization: take each header line, drop
+    the '@', keep the first whitespace token, and truncate at the first '/'.
+
+    Args:
+        fastq_content (str): FASTQ records as text (4 lines per record)
+
+    Returns:
+        str: One normalized read ID per line, sorted and deduplicated
+    """
+    ids = set()
+    for line in fastq_content.splitlines()[::4]:
+        ids.add(line[1:].split()[0].split("/")[0])
+    return "\n".join(sorted(ids)) + "\n"
+
+
 class TestSamAlignment:
     def test_parse_basic_sam_line(self) -> None:
         line = "read1\t99\tchr1\t100\t60\t50M\t=\t200\t150\tACGTACGT\tIIIIIIII\tAS:i:45\tYT:Z:CP"
@@ -169,7 +188,9 @@ TGCATGCATGCATGCA
 IIIIIIIIIIIIIIII"""
 
         sam_file = self.create_temp_file(sam_content, ".sam")
-        filtered_file = self.create_temp_file(filtered_content, ".fastq")
+        filtered_file = self.create_temp_file(
+            fastq_to_id_list(filtered_content), ".txt"
+        )
         output_file = os.path.join(self.temp_dir, "output.sam")
 
         filter_viral_sam(sam_file, filtered_file, output_file, 0.1)
@@ -208,7 +229,9 @@ TGCATGCATGCATGCA
 IIIIIIIIIIIIIIII"""
 
         sam_file = self.create_temp_file(sam_content, ".sam")
-        filtered_file = self.create_temp_file(filtered_content, ".fastq")
+        filtered_file = self.create_temp_file(
+            fastq_to_id_list(filtered_content), ".txt"
+        )
         output_file = os.path.join(self.temp_dir, "output.sam")
 
         # Threshold 10 - read1 pair should pass, read2 pair should fail
@@ -236,7 +259,9 @@ TGCATGCATGCATGCA
 IIIIIIIIIIIIIIII"""
 
         sam_file = self.create_temp_file(sam_content, ".sam")
-        filtered_file = self.create_temp_file(filtered_content, ".fastq")
+        filtered_file = self.create_temp_file(
+            fastq_to_id_list(filtered_content), ".txt"
+        )
         output_file = os.path.join(self.temp_dir, "output.sam")
 
         filter_viral_sam(sam_file, filtered_file, output_file, 10.0)
@@ -261,7 +286,9 @@ TGCATGCATGCATGCA
 IIIIIIIIIIIIIIII"""
 
         sam_file = self.create_temp_file(sam_content, ".sam")
-        filtered_file = self.create_temp_file(filtered_content, ".fastq")
+        filtered_file = self.create_temp_file(
+            fastq_to_id_list(filtered_content), ".txt"
+        )
         output_file = os.path.join(self.temp_dir, "output.sam")
 
         filter_viral_sam(sam_file, filtered_file, output_file, 10.0)
@@ -285,7 +312,9 @@ TGCATGCATGCATGCA
 IIIIIIIIIIIIIIII"""
 
         sam_file = self.create_temp_file(sam_content, ".sam")
-        filtered_file = self.create_temp_file(filtered_content, ".fastq")
+        filtered_file = self.create_temp_file(
+            fastq_to_id_list(filtered_content), ".txt"
+        )
         output_file = os.path.join(self.temp_dir, "output.sam")
 
         filter_viral_sam(sam_file, filtered_file, output_file, 1.0)
@@ -327,7 +356,9 @@ TGCATGCATGCATGCA
 IIIIIIIIIIIIIIII"""
 
         sam_file = self.create_temp_file(sam_content, ".sam")
-        filtered_file = self.create_temp_file(filtered_content, ".fastq")
+        filtered_file = self.create_temp_file(
+            fastq_to_id_list(filtered_content), ".txt"
+        )
         output_file = os.path.join(self.temp_dir, "output.sam")
 
         # Threshold that allows primary but not secondary chr2
@@ -348,7 +379,9 @@ IIIIIIIIIIIIIIII"""
         filtered_content = ""
 
         sam_file = self.create_temp_file(sam_content, ".sam")
-        filtered_file = self.create_temp_file(filtered_content, ".fastq")
+        filtered_file = self.create_temp_file(
+            fastq_to_id_list(filtered_content), ".txt"
+        )
         output_file = os.path.join(self.temp_dir, "output.sam")
 
         filter_viral_sam(sam_file, filtered_file, output_file, 1.0)
@@ -374,7 +407,9 @@ TGCATGCATGCATGCA
 IIIIIIIIIIIIIIII"""
 
         sam_file = self.create_temp_file(sam_content, ".sam")
-        filtered_file = self.create_temp_file(filtered_content, ".fastq")
+        filtered_file = self.create_temp_file(
+            fastq_to_id_list(filtered_content), ".txt"
+        )
         output_file = os.path.join(self.temp_dir, "output.sam")
 
         filter_viral_sam(sam_file, filtered_file, output_file, 1.0)
@@ -407,7 +442,9 @@ TGCATGCATGCATGCA
 IIIIIIIIIIIIIIII"""
 
         sam_file = self.create_temp_file(sam_content, ".sam")
-        filtered_file = self.create_temp_file(filtered_content, ".fastq")
+        filtered_file = self.create_temp_file(
+            fastq_to_id_list(filtered_content), ".txt"
+        )
         output_file = os.path.join(self.temp_dir, "output.sam")
 
         # Threshold 15.0:
@@ -453,7 +490,9 @@ TGCATGCATGCATGCA
 IIIIIIIIIIIIIIII"""
 
         sam_file = self.create_temp_file(sam_content, ".sam")
-        filtered_file = self.create_temp_file(filtered_content, ".fastq")
+        filtered_file = self.create_temp_file(
+            fastq_to_id_list(filtered_content), ".txt"
+        )
         output_file = os.path.join(self.temp_dir, "output.sam")
 
         filter_viral_sam(sam_file, filtered_file, output_file, 10.0)
@@ -517,7 +556,9 @@ TGCATGCATGCATGCA
 IIIIIIIIIIIIIIII"""
 
         sam_file = self.create_temp_file(sam_content, ".sam")
-        filtered_file = self.create_temp_file(filtered_content, ".fastq")
+        filtered_file = self.create_temp_file(
+            fastq_to_id_list(filtered_content), ".txt"
+        )
         output_file = os.path.join(self.temp_dir, "output.sam")
 
         filter_viral_sam(sam_file, filtered_file, output_file, 10.0)
@@ -571,7 +612,9 @@ TGCATGCATGCATGCA
 IIIIIIIIIIIIIIII"""
 
         sam_file = self.create_temp_file(sam_content, ".sam")
-        filtered_file = self.create_temp_file(filtered_content, ".fastq")
+        filtered_file = self.create_temp_file(
+            fastq_to_id_list(filtered_content), ".txt"
+        )
         output_file = os.path.join(self.temp_dir, "output.sam")
 
         filter_viral_sam(sam_file, filtered_file, output_file, 10.0)
@@ -632,7 +675,9 @@ TGCATGCATGCATGCA
 IIIIIIIIIIIIIIII"""
 
         sam_file = self.create_temp_file(sam_content, ".sam")
-        filtered_file = self.create_temp_file(filtered_content, ".fastq")
+        filtered_file = self.create_temp_file(
+            fastq_to_id_list(filtered_content), ".txt"
+        )
         output_file = os.path.join(self.temp_dir, "output.sam")
 
         filter_viral_sam(sam_file, filtered_file, output_file, 10.0)
@@ -711,7 +756,9 @@ TGCATGCATGCATGCATGCATGCATGCATGCA
 IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII"""
 
         sam_file = self.create_temp_file(sam_content, ".sam")
-        filtered_file = self.create_temp_file(filtered_content, ".fastq")
+        filtered_file = self.create_temp_file(
+            fastq_to_id_list(filtered_content), ".txt"
+        )
         output_file = os.path.join(self.temp_dir, "output.sam")
 
         filter_viral_sam(sam_file, filtered_file, output_file, 10.0)

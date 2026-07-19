@@ -11,11 +11,11 @@ nextflow_process {
         tag "keep_all_reads"
         config "tests/configs/run.config"
         setup {
-            run("GZIP_FILE_BARE", alias: "GZIP_FILE_BARE_ALL_READS_FASTQ") {
+            run("GZIP_FILE_BARE", alias: "GZIP_FILE_BARE_ALL_READS_IDS") {
                 script "modules/local/gzipFile/main.nf"
                 process {
                     '''
-                    input[0] = Channel.of(file("${projectDir}/test-data/toy-data/filter-viral-sam/keep-all-reads.fastq"))
+                    input[0] = Channel.of(file("${projectDir}/test-data/toy-data/filter-viral-sam/keep-all-reads.ids.txt"))
                     '''
                 }
             }
@@ -35,7 +35,7 @@ nextflow_process {
                 '''
                 input[0] = Channel.of("test_sample")
                     | combine(GZIP_FILE_ALL_READS_SAM.out)
-                    | combine(GZIP_FILE_BARE_ALL_READS_FASTQ.out)
+                    | combine(GZIP_FILE_BARE_ALL_READS_IDS.out)
                 input[1] = 5.0
                 '''
             }
@@ -64,11 +64,11 @@ nextflow_process {
         tag "contaminants_only"
         config "tests/configs/run.config"
         setup {
-            run("GZIP_FILE_BARE", alias: "GZIP_FILE_BARE_CONTAM_ONLY_FASTQ") {
+            run("GZIP_FILE_BARE", alias: "GZIP_FILE_BARE_CONTAM_ONLY_IDS") {
                 script "modules/local/gzipFile/main.nf"
                 process {
                     '''
-                    input[0] = Channel.of(file("${projectDir}/test-data/toy-data/filter-viral-sam/keep-up-reads.fastq"))
+                    input[0] = Channel.of(file("${projectDir}/test-data/toy-data/filter-viral-sam/keep-up-reads.ids.txt"))
                     '''
                 }
             }
@@ -88,7 +88,7 @@ nextflow_process {
                 '''
                 input[0] = Channel.of("test_sample")
                     | combine(GZIP_FILE_CONTAM_ONLY_SAM.out)
-                    | combine(GZIP_FILE_BARE_CONTAM_ONLY_FASTQ.out)
+                    | combine(GZIP_FILE_BARE_CONTAM_ONLY_IDS.out)
                 input[1] = 10.0
                 '''
             }

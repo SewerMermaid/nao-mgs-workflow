@@ -1,0 +1,72 @@
+nextflow_process {
+
+    name "Test process EXTRACT_SORTED_READ_IDS"
+    script "modules/local/extractSortedReadIds/main.nf"
+    process "EXTRACT_SORTED_READ_IDS"
+    config "tests/configs/run.config"
+    tag "module"
+    tag "extract_sorted_read_ids"
+
+    test("Should emit one sorted, deduplicated ID per interleaved read pair") {
+        tag "expect_success"
+        tag "paired_end"
+        setup {
+            run("GZIP_FILE") {
+                script "modules/local/gzipFile/main.nf"
+                process {
+                    '''
+                    input[0] = Channel.of("test")
+                        | combine(Channel.of("${projectDir}/test-data/toy-data/filter-viral-sam/keep-all-reads.fastq"))
+                    '''
+                }
+            }
+        }
+        when {
+            params {}
+            process {
+                '''
+                input[0] = GZIP_FILE.out
+                '''
+            }
+        }
+        then {
+            assert process.success
+            def ids = path(process.out.output[0][1]).linesGzip
+            // Six interleaved records (read1/read2/read3, mates 1 and 2)
+            // collapse to three IDs, with the mate suffix stripped.
+            assert ids == ["read1", "read2", "read3"]
+            // Output must be sorted and deduplicated for the downstream merge.
+            assert ids == ids.toSorted()
+            assert ids == ids.unique()
+        }
+    }
+
+    test("Should handle reads with no mate suffix") {
+        tag "expect_success"
+        setup {
+            run("GZIP_FILE") {
+                script "modules/local/gzipFile/main.nf"
+                process {
+                    '''
+                    input[0] = Channel.of("test")
+                        | combine(Channel.of("${projectDir}/test-data/toy-data/filter-viral-sam/keep-up-reads.fastq"))
+                    '''
+                }
+            }
+        }
+        when {
+            params {}
+            process {
+                '''
+                input[0] = GZIP_FILE.out
+                '''
+            }
+        }
+        then {
+            assert process.success
+            def ids = path(process.out.output[0][1]).linesGzip
+            assert ids == ["upread1", "upread2"]
+        }
+    }
+
+}

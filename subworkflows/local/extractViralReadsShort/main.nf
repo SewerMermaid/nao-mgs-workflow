@@ -11,7 +11,7 @@ include { BOWTIE2 as BOWTIE2_OTHER } from "../../../modules/local/bowtie2"
 include { PROCESS_VIRAL_BOWTIE2_SAM } from "../../../modules/local/processViralBowtie2Sam"
 include { SORT_TSV as SORT_BOWTIE_VIRAL } from "../../../modules/local/sortTsv"
 include { LCA_TSV } from "../../../modules/local/lcaTsv"
-include { SORT_FASTQ } from "../../../modules/local/sortFastq"
+include { EXTRACT_SORTED_READ_IDS } from "../../../modules/local/extractSortedReadIds"
 include { SORT_FILE } from "../../../modules/local/sortFile"
 include { FILTER_VIRAL_SAM } from "../../../modules/local/filterViralSam"
 include { PROCESS_LCA_ALIGNER_OUTPUT } from "../../../subworkflows/local/processLcaAlignerOutput/"
@@ -88,11 +88,14 @@ workflow EXTRACT_VIRAL_READS_SHORT {
         bowtie2_other_params = bowtie_base_params + [par_string: par_contaminants, suffix: "other"]
         other_bt2_ch = BOWTIE2_OTHER(human_bt2_ch.reads_unmapped, bt2_other_index_path, bowtie2_other_params)
 
-        // 5. Sort SAM and FASTQ files before filtering
+        // 5. Sort the viral SAM, and extract a sorted, deduplicated list of the
+        //    contaminant-free read IDs. FILTER_VIRAL_SAM only needs read
+        //    membership (not sequences/qualities), so an ID list avoids sorting
+        //    and recompressing full FASTQ records.
         bowtie2_sam_sorted_ch = SORT_FILE(bowtie2_ch.sam, "-t\$\'\\t\' -k1,1", "sam")
-        other_fastq_sorted_ch = SORT_FASTQ(other_bt2_ch.reads_unmapped)
+        other_ids_sorted_ch = EXTRACT_SORTED_READ_IDS(other_bt2_ch.reads_unmapped)
         // 6. Consolidated viral SAM filtering: keep contaminant-free reads, applies score threshold, adds missing mates
-        bowtie2_ch_combined = bowtie2_sam_sorted_ch.output.combine(other_fastq_sorted_ch.output, by: 0)
+        bowtie2_ch_combined = bowtie2_sam_sorted_ch.output.combine(other_ids_sorted_ch.output, by: 0)
         bowtie2_filtered_ch = FILTER_VIRAL_SAM(bowtie2_ch_combined, params_map.aln_score_threshold)
         // 7. Convert SAM to TSV
         bowtie2_tsv_ch = PROCESS_VIRAL_BOWTIE2_SAM(bowtie2_filtered_ch.sam, genome_meta_path, virus_db_path, true)
